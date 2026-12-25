@@ -6,7 +6,7 @@ Many Arabic PDF files look right on the screen, but the text copied or extracted
 
 ## What it does
 
-`python -m naskh file.pdf -o file.txt` writes the text of the file. A word the program is not sure of is followed by `[؟]`. `--plain` leaves the marks out, and `-p 10-20` reads only some pages.
+`naskh file.pdf -o file.txt` writes the text of the file. A word the program is not sure of is followed by `[؟]`. `--plain` leaves the marks out, and `-p 10-20` reads only some pages.
 
 Goals: right letters, words kept whole, lines in reading order, and no silent guesses where doubt can be seen.
 
@@ -59,10 +59,14 @@ Reading those pages found two silent faults, both fixed since: a pair recorded a
 
 One text of 1,226 words was printed from Chromium in seven popular web fonts: Almarai, Amiri, Cairo, IBM Plex Sans Arabic, Noto Naskh, Scheherazade New and Tajawal. Its notes were not printed, which leaves about 98.4% as the most that can be found. The program now finds 97.8% to 98.4%. This text was used while fixing, so these are not unseen results. In Noto Naskh, arafix found 6.8%, pdftotext 21.6% and qalam 95.8%.
 
+### The second version
+
+Everything above was measured with the first version, written in Python. The second, one program in Rust, keeps the same rules. How it was moved and compared is in `docs/one-program.md`. On 8 new United Nations files, 48,895 words, run once unseen, both versions found 99.9%.
+
 ## Known limits
 
 1. All files with a known right text come from one publisher and from Word.
 2. The marks miss most errors. On the unseen files they caught 37 of 250 wrong words. They seldom mark a right one: 13 in 33,243.
 3. Notes at the foot of a page and side by side columns can come out in a different order from the original.
 4. A space can be lost where a line is tight, such as «تطبيقاكاملا».
-5. A book of 342 pages takes about a minute and a half.
+5. When a file records alef as a quotation mark, as one university journal does, words such as «الفعل» still come out broken.

@@ -7,9 +7,10 @@ import freetype
 import numpy as np
 import uharfbuzz as hb
 
-from naskh.shapes import DATA, picture
-
 SIZE = 96
+SIDE = 28
+EDGE = 0.05
+DATA = Path(__file__).with_name("shapes.npz")
 BOTH = "بتثجحخسشصضطظعغفقكلمنهيئ"
 RIGHT = "اأإآدذرزوؤةى"
 STARTS = "بتثنيئ"
@@ -17,6 +18,78 @@ PAIRS = [a + b for a in STARTS for b in "رزنيىمجحخاأإآ"] + [a + b f
 PAIRS += [a + b for a in "لكمهسفحع" for b in "مجحخ"] + ["لا", "لأ", "لإ", "لآ", "كا", "كل", "له", "به", "ته", "نه", "يه", "سر", "شر", "صر", "ضر", "ما", "لله", "لمج", "لمح", "لمخ", "لمم"]
 ENDS = "رزنيىا"
 SKIP = ("elham", "koodak", "Nastaliq", "Ruqaa", "Shado", "Japan", "Jet", "Graph", "Ostorah", "KacstArt", "Metal", "Electron", "Mono", "Homa", "Thin", "Titr", "Title")
+
+
+def picture(ink, left, top, advance, size):
+    rows, cols = np.nonzero(ink > 90)
+    if not len(rows):
+        return None
+    first_row, last_row, first_col, last_col = rows.min(), rows.max() + 1, cols.min(), cols.max() + 1
+    part = ink[first_row:last_row, first_col:last_col].astype(np.float32) / 255
+    height, width = part.shape
+    scale = (SIDE - 4) / max(height, width)
+    tall, wide = max(1, round(height * scale)), max(1, round(width * scale))
+    sheet = np.zeros((SIDE, SIDE), np.float32)
+    sheet[(SIDE - tall) // 2 : (SIDE - tall) // 2 + tall, (SIDE - wide) // 2 : (SIDE - wide) // 2 + wide] = shrink(part, tall, wide)
+    soft = np.pad(sheet, 1)
+    soft = (soft[:-2] + 2 * soft[1:-1] + soft[2:]) / 4
+    soft = (soft[:, :-2] + 2 * soft[:, 1:-1] + soft[:, 2:]) / 4
+    above, below = top - first_row, last_row - top
+    start, end = left + first_col, left + last_col
+    traits = [
+        np.log(width / height),
+        below / height,
+        height / size,
+        float(start < EDGE * size * 0.6),
+        float(advance - end < EDGE * size * 0.6),
+        *dots(part > 0.4, above),
+    ]
+    return soft.ravel() / (np.linalg.norm(soft) + 1e-6), np.array(traits, np.float32), float((part > 0.4).mean())
+
+
+def shrink(part, tall, wide):
+    height, width = part.shape
+    total = np.pad(part.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+    y, x = np.linspace(0, height, tall + 1), np.linspace(0, width, wide + 1)
+
+    def at(ys, xs):
+        y0, x0 = np.minimum(ys.astype(int), height - 1), np.minimum(xs.astype(int), width - 1)
+        fy, fx = (ys - y0)[:, None], (xs - x0)[None]
+        return (total[np.ix_(y0, x0)] * (1 - fy) * (1 - fx) + total[np.ix_(y0 + 1, x0)] * fy * (1 - fx)
+                + total[np.ix_(y0, x0 + 1)] * (1 - fy) * fx + total[np.ix_(y0 + 1, x0 + 1)] * fy * fx)
+
+    sums = at(y, x)
+    return np.diff(np.diff(sums, axis=0), axis=1) * (tall * wide) / (height * width)
+
+
+def blobs(ink):
+    height, width = ink.shape
+    seen, found = np.zeros(ink.shape, bool), []
+    for y, x in zip(*np.nonzero(ink)):
+        if seen[y, x]:
+            continue
+        stack, place = [(y, x)], []
+        seen[y, x] = True
+        while stack:
+            row, col = stack.pop()
+            place.append((row, col))
+            for r, c in ((row + 1, col), (row - 1, col), (row, col + 1), (row, col - 1)):
+                if 0 <= r < height and 0 <= c < width and ink[r, c] and not seen[r, c]:
+                    seen[r, c] = True
+                    stack.append((r, c))
+        found.append(place)
+    return found
+
+
+def dots(ink, line):
+    pieces = [(len(place), sum(r for r, _ in place) / len(place)) for place in blobs(ink)]
+    pieces.sort(reverse=True)
+    if not pieces:
+        return 0.0, 0.0
+    body = pieces[0][1]
+    small = [p for p in pieces[1:] if p[0] > 0.004 * ink.size]
+    area = pieces[0][0]
+    return sum(p[0] for p in small if p[1] < body) / area, sum(p[0] for p in small if p[1] >= body) / area
 
 
 def forms():
