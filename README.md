@@ -7,11 +7,13 @@
 
 ### نص عربي سليم من ملفات PDF
 
+<p align="center" dir="rtl">
 <a href="https://github.com/bilarabiya/naskh/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bilarabiya/.github/main/badges/naskh/version-dark.svg"><img alt="الإصدار" src="https://raw.githubusercontent.com/bilarabiya/.github/main/badges/naskh/version-light.svg"></picture></a>
 <a href="https://github.com/bilarabiya/naskh/actions/workflows/test.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bilarabiya/.github/main/badges/naskh/tests-dark.svg"><img alt="الاختبارات" src="https://raw.githubusercontent.com/bilarabiya/.github/main/badges/naskh/tests-light.svg"></picture></a>
 <a href="https://github.com/bilarabiya/naskh/blob/main/LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bilarabiya/.github/main/badges/naskh/license-dark.svg"><img alt="الرخصة" src="https://raw.githubusercontent.com/bilarabiya/.github/main/badges/naskh/license-light.svg"></picture></a>
 <a href="https://aur.archlinux.org/packages/naskh"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bilarabiya/.github/main/badges/naskh/aur-dark.svg"><img alt="AUR" src="https://raw.githubusercontent.com/bilarabiya/.github/main/badges/naskh/aur-light.svg"></picture></a>
 <a href="https://bilarabiya.github.io/projects/naskh/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bilarabiya/.github/main/badges/naskh/page-dark.svg"><img alt="الشرح في الموقع" src="https://raw.githubusercontent.com/bilarabiya/.github/main/badges/naskh/page-light.svg"></picture></a>
+</p>
 
 </div>
 
