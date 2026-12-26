@@ -38,7 +38,7 @@ dabt add pdf
 </div>
 
 ```sh
-tar xzf naskh-0.2.1-x86_64.tar.gz
+tar xzf naskh-0.2.2-x86_64.tar.gz
 mkdir -p ~/.local/bin
 cp naskh/naskh ~/.local/bin/
 ```

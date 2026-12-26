@@ -2,6 +2,7 @@ pub mod coder;
 pub mod data;
 pub mod document;
 pub mod lines;
+pub mod messages;
 pub mod output;
 pub mod pages;
 pub mod shapes;

@@ -2,7 +2,9 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use hayro_interpret::hayro_syntax::{LoadPdfError, Pdf};
+use naskh::messages::{arabic, reason};
 use naskh::output::{convert, DOUBT};
+use naskh::words;
 
 #[global_allocator]
 static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -18,6 +20,17 @@ Arabic text from PDF files, with doubtful words marked
       --plain          leave out the mark [؟] after doubtful words
   -h, --help           show this help
   -V, --version        show the version
+";
+
+const ARABIC_HELP: &str = "الاستعمال: naskh [-o OUTPUT] [-p PAGES] [--plain] file
+
+يستخرج النص العربي من ملفات PDF، ويضع علامة بعد الكلمات المشكوك فيها
+
+  -o, --output OUTPUT  اكتب في هذا الملف لا على الشاشة
+  -p, --pages PAGES    مثل 3 أو 10-20 أو 1,4-6
+      --plain          احذف العلامة [؟] بعد الكلمات المشكوك فيها
+  -h, --help           اعرض هذه المساعدة
+  -V, --version        اعرض الإصدار
 ";
 
 #[derive(Default)]
@@ -44,10 +57,13 @@ fn pages(text: &str) -> Option<Vec<usize>> {
 fn given() -> Result<Option<Given>, String> {
     let (mut given, mut rest, mut only) = (Given::default(), std::env::args_os().skip(1), false);
     while let Some(word) = rest.next() {
-        let word = word.into_string().map_err(|word| format!("{} cannot be read as text", word.to_string_lossy()))?;
+        let word = word.into_string().map_err(|word| {
+            let word = word.to_string_lossy();
+            words!("لا يمكن قراءة هذا نصا: {word}", "{word} cannot be read as text")
+        })?;
         if only || word == "-" || !word.starts_with('-') {
             if given.file.replace(word).is_some() {
-                return Err("one file at a time".into());
+                return Err(words!("ملف واحد في كل مرة", "one file at a time"));
             }
             continue;
         }
@@ -61,17 +77,20 @@ fn given() -> Result<Option<Given>, String> {
         };
         let mut value = || {
             let next = || rest.next().and_then(|w| w.into_string().ok());
-            joined.clone().or_else(next).ok_or(format!("{name} needs a value"))
+            joined.clone().or_else(next).ok_or(words!("ينقص ما بعد {name}", "{name} needs a value"))
         };
         match name.as_str() {
             "-o" | "--output" => given.output = Some(value()?),
             "-p" | "--pages" => {
                 let text = value()?;
-                given.pages = Some(pages(&text).ok_or(format!("{text} is not a choice of pages, write 3 or 10-20 or 1,4-6"))?);
+                given.pages = Some(pages(&text).ok_or(words!(
+                    "لا أفهم اختيار الصفحات {text}، اكتبه مثل 3 أو 10-20 أو 1,4-6",
+                    "{text} is not a choice of pages, write 3 or 10-20 or 1,4-6"
+                ))?);
             }
             "--plain" => given.plain = true,
             "-h" | "--help" => {
-                print!("{HELP}");
+                print!("{}", if arabic() { ARABIC_HELP } else { HELP });
                 return Ok(None);
             }
             "-V" | "--version" => {
@@ -79,15 +98,10 @@ fn given() -> Result<Option<Given>, String> {
                 return Ok(None);
             }
             "--" => only = true,
-            _ => return Err(format!("unknown option {name}, see naskh --help")),
+            _ => return Err(words!("لا يوجد خيار اسمه {name}، انظر naskh --help", "unknown option {name}, see naskh --help")),
         }
     }
     Ok(Some(given))
-}
-
-fn reason(error: &std::io::Error) -> String {
-    let text = error.to_string();
-    text.split(" (os error").next().unwrap_or(&text).to_string()
 }
 
 fn blank(lines: &[String]) -> bool {
@@ -96,19 +110,21 @@ fn blank(lines: &[String]) -> bool {
 
 fn run() -> Result<(), String> {
     let Some(given) = given()? else { return Ok(()) };
-    let file = given.file.ok_or("which file? see naskh --help")?;
+    let file = given.file.ok_or(words!("أي ملف؟ انظر naskh --help", "which file? see naskh --help"))?;
     let bytes = std::fs::read(&file).map_err(|error| format!("{file}: {}", reason(&error)))?;
     if !bytes[bytes.len().saturating_sub(4096)..].windows(5).any(|end| end == b"%%EOF") && bytes.starts_with(b"%PDF") {
-        eprintln!("naskh: the end of {file} is missing, so some of its text may be missing too");
+        let text =
+            words!("آخر الملف {file} ناقص، فقد ينقص بعض نصه", "the end of {file} is missing, so some of its text may be missing too");
+        eprintln!("naskh: {text}");
     }
     let pdf = Pdf::new(bytes).map_err(|error| match error {
-        LoadPdfError::Decryption(_) => format!("{file} is locked with a password"),
-        LoadPdfError::Invalid => format!("{file} is not a whole PDF file"),
+        LoadPdfError::Decryption(_) => words!("الملف {file} مقفل بكلمة سر", "{file} is locked with a password"),
+        LoadPdfError::Invalid => words!("الملف {file} ليس ملف PDF سليما", "{file} is not a whole PDF file"),
     })?;
     let (library, known) = rayon::join(|| naskh::data::library(DATA), || naskh::data::words(DATA));
     let found = convert(&pdf, given.pages.as_deref(), !given.plain, &library, &known);
     if found.is_empty() {
-        return Err(format!("{file} has no such pages"));
+        return Err(words!("ليس في {file} هذه الصفحات", "{file} has no such pages"));
     }
     let written: Vec<String> = found.iter().filter(|(_, lines)| !blank(lines)).map(|(_, lines)| lines.join("\n")).collect();
     let text = written.join("\n\n") + "\n";
@@ -122,11 +138,17 @@ fn run() -> Result<(), String> {
     done?;
     let bare: Vec<String> = found.iter().filter(|(_, lines)| blank(lines)).map(|(number, _)| (number + 1).to_string()).collect();
     if !bare.is_empty() {
-        eprintln!("naskh: no text on pages {}, probably pictures, which kashf reads", bare.join(", "));
+        let bare = bare.join(", ");
+        let text = words!(
+            "لا نص في الصفحات {bare}، ولعلها صور، وبرنامج كشف (kashf) يقرؤها",
+            "no text on pages {bare}, probably pictures, which kashf reads"
+        );
+        eprintln!("naskh: {text}");
     }
     let doubts = text.matches(DOUBT).count();
     if doubts > 0 {
-        eprintln!("naskh: {doubts} doubtful words, each marked {DOUBT}");
+        let text = words!("كلمات مشكوك فيها: {doubts}، وبعد كل منها {DOUBT}", "{doubts} doubtful words, each marked {DOUBT}");
+        eprintln!("naskh: {text}");
     }
     Ok(())
 }

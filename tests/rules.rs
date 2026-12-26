@@ -126,7 +126,11 @@ fn a_digit_is_checked_against_its_drawing() {
 }
 
 fn naskh(given: &[&str]) -> (bool, String, String) {
-    let done = Command::new(env!("CARGO_BIN_EXE_naskh")).args(given).output().unwrap();
+    spoken(given, "C")
+}
+
+fn spoken(given: &[&str], language: &str) -> (bool, String, String) {
+    let done = Command::new(env!("CARGO_BIN_EXE_naskh")).args(given).env("LC_ALL", language).output().unwrap();
     (done.status.success(), String::from_utf8(done.stdout).unwrap(), String::from_utf8(done.stderr).unwrap())
 }
 
@@ -152,6 +156,16 @@ fn a_file_that_is_not_a_pdf() {
     let (done, text, message) = naskh(&[concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample.txt")]);
     assert!(!done && text.is_empty());
     assert!(message.contains("is not a whole PDF file"));
+}
+
+#[test]
+fn messages_follow_the_language_of_the_system() {
+    let arabic = |given: &[&str]| spoken(given, "ar_EG.UTF-8");
+    assert!(arabic(&["/nowhere.pdf"]).2.contains("لا يوجد ملف"));
+    assert!(arabic(&["--quick", SAMPLE]).2.contains("لا يوجد خيار اسمه --quick"));
+    assert!(arabic(&["--help"]).1.starts_with("الاستعمال: naskh") && arabic(&["-V"]).1.starts_with("naskh "));
+    assert!(spoken(&["/nowhere.pdf"], "arn_CL").2.contains("No such file"));
+    assert_eq!(arabic(&["--plain", SAMPLE]).1, naskh(&["--plain", SAMPLE]).1);
 }
 
 #[test]
