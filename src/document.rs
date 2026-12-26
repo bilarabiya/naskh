@@ -38,9 +38,10 @@ pub struct Document {
 }
 
 fn shape(drawing: &Drawing) -> Shape {
+    let named = if drawing.told { drawing.named.clone() } else { String::new() };
     let plain = Shape { named: drawing.named.clone(), advance: drawing.advance, ..Shape::default() };
-    let Some(outline) = &drawing.outline else { return Shape { named: String::new(), ..plain } };
-    let Some(ink) = draw(outline) else { return Shape { empty: true, named: String::new(), ..plain } };
+    let Some(outline) = &drawing.outline else { return Shape { named, ..plain } };
+    let Some(ink) = draw(outline) else { return Shape { empty: !drawing.told, named, ..plain } };
     let middle = (f64::from(ink.left) + ink.wide as f64 / 2.0) / 96.0;
     Shape { form: picture(&ink, drawing.advance as f32), middle, ink: Some(ink), ..plain }
 }

@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use rayon::prelude::*;
 
 use crate::document::{Glyph, Shape};
-use crate::shapes::{floating, stretch, Form, Library, TRAITS};
+use crate::shapes::{floating, full_stop, stretch, Form, Library, TRAITS};
 use crate::text::{
     arabic, backwards, compose, digit, digits_only, is_mark, letter, letters_of, plain, value, HAMZAS, LETTERS, POINTS, STOPS,
 };
@@ -152,6 +152,9 @@ fn consider(shape: &Shape, seen: &Seen, trust: Trust, library: &Library) -> Foun
     }
     let dash = matches!(text, "-" | "\u{2013}" | "\u{2014}");
     let tatweel = !text.is_empty() && text.chars().all(|c| c == '\u{640}');
+    if clean == "." && shape.form.as_ref().is_some_and(full_stop) {
+        return fixed(".");
+    }
     if tatweel || shape.form.as_ref().is_some_and(stretch) && !(dash && !share(seen.beside, 0.5)) {
         return fixed("");
     }

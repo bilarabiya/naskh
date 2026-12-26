@@ -243,6 +243,11 @@ pub fn stretch(form: &Form) -> bool {
     form.full > 0.9 && t[2] < 0.16 && t[0] > -0.6 && t[3] > 0.0 && t[4] > 0.0 && t[5] == 0.0 && t[6] == 0.0
 }
 
+pub fn full_stop(form: &Form) -> bool {
+    let t = &form.traits;
+    form.full > 0.7 && t[0].abs() < 0.35 && t[1].abs() < 0.3 && t[2] < 0.2 && t[5] == 0.0 && t[6] == 0.0
+}
+
 pub const PARTS: usize = 256;
 pub const STEP: f32 = 0.01;
 const FINE: f32 = 8192.0;

@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use hayro_interpret::font::{Glyph, GlyphRun, OutlineGlyph};
 use hayro_interpret::hayro_cmap::BfString;
+use hayro_interpret::hayro_syntax::object::{self, Dict};
 use hayro_interpret::hayro_syntax::page::{Page, Rotation};
 use hayro_interpret::hayro_syntax::Pdf;
 use hayro_interpret::kurbo::{Affine, BezPath, Rect};
@@ -16,6 +17,8 @@ use siphasher::sip128::{Hasher128, SipHasher13};
 use skrifa::raw::TableProvider;
 use skrifa::FontRef;
 use unicode_normalization::UnicodeNormalization;
+
+use crate::text::{combining, letter};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct Code {
@@ -39,6 +42,7 @@ pub struct Drawing {
     pub outline: Option<BezPath>,
     pub advance: f64,
     pub named: String,
+    pub told: bool,
     pub font: String,
 }
 
@@ -105,6 +109,14 @@ struct Collector<'s> {
     names: HashMap<u128, Arc<Known>>,
     drawn: HashSet<Code>,
     last: Vec<(Affine, u32)>,
+    spans: Vec<Option<(String, usize)>>,
+}
+
+fn told(properties: Option<&Dict<'_>>) -> Option<String> {
+    let bytes = properties?.get::<object::String<'_>>(b"ActualText".as_slice())?;
+    let units: Vec<u16> = bytes.strip_prefix(&[0xfe, 0xff])?.chunks_exact(2).map(|two| u16::from_be_bytes([two[0], two[1]])).collect();
+    let text: String = String::from_utf16(&units).ok()?.nfkc().filter(|c| *c != '\u{640}').collect();
+    (text.starts_with(letter) && text.chars().all(|c| letter(c) || combining(c))).then_some(text)
 }
 
 fn own_names(font: &FontRef) -> HashMap<u32, String> {
@@ -144,12 +156,44 @@ impl Collector<'_> {
 
     fn drawing(&mut self, font: u128, glyph: Option<&OutlineGlyph>, advance: f64) -> Drawing {
         let Some(glyph) = glyph else {
-            return Drawing { text: String::new(), outline: None, advance, named: String::new(), font: "3".into() };
+            return Drawing { text: String::new(), outline: None, advance, named: String::new(), told: false, font: "3".into() };
         };
         let own = glyph.glyph_id().to_u32() != 0 && !self.shared.borrowed.lock().unwrap().contains(&font);
         let known = self.known(font, glyph);
         let named = known.letters.get(&glyph.glyph_id().to_u32()).cloned().unwrap_or_default();
-        Drawing { text: String::new(), outline: own.then(|| glyph.outline()), advance, named, font: known.name.clone() }
+        Drawing { text: String::new(), outline: own.then(|| glyph.outline()), advance, named, told: false, font: known.name.clone() }
+    }
+
+    fn join(&mut self, text: String, from: usize) {
+        let broad = |l: &Letter| l.width > 0.02 * l.size;
+        let many = self.letters[from..].iter().filter(|l| broad(l)).count();
+        if self.letters.len() == from || many != 1 && text.chars().filter(|c| letter(*c)).count() > 1 {
+            return;
+        }
+        let found = if many == 0 {
+            let drawings = self.shared.drawings.lock().unwrap();
+            self.letters[from..].iter().find(|l| drawings[&l.code].text.contains(letter)).cloned()
+        } else {
+            self.letters[from..].iter().max_by(|a, b| a.width.total_cmp(&b.width)).cloned()
+        };
+        let Some(mut body) = found else { return };
+        let wide = self.letters[from..].iter().filter(|l| many == 0 && l.code == body.code || broad(l));
+        let (left, right) = wide.fold((f64::MAX, f64::MIN), |(l, r), g| (l.min(g.x), r.max(g.x + g.width)));
+        let mut look = DefaultHasher::new();
+        (body.code.look, &text).hash(&mut look);
+        let code = Code { look: look.finish(), ..body.code };
+        if self.drawn.insert(code) {
+            let mut drawings = self.shared.drawings.lock().unwrap();
+            if !drawings.contains_key(&code) {
+                let old = &drawings[&body.code];
+                let (outline, font) = (old.outline.clone(), old.font.clone());
+                let new = Drawing { text: text.clone(), named: text, told: true, outline, advance: old.advance, font };
+                drawings.insert(code, new);
+            }
+        }
+        (body.code, body.x, body.width) = (code, left, right - left);
+        self.letters.truncate(from);
+        self.letters.push(body);
     }
 }
 
@@ -160,6 +204,16 @@ impl<'a> Device<'a> for Collector<'_> {
     fn draw_image(&mut self, _: Image<'a, '_>, _: ImageDrawProps<'a>) {}
     fn pop_clip(&mut self) {}
     fn pop_transparency_group(&mut self) {}
+
+    fn begin_marked_content(&mut self, _: &[u8], properties: Option<&Dict<'_>>) {
+        self.spans.push(told(properties).map(|text| (text, self.letters.len())));
+    }
+
+    fn end_marked_content(&mut self) {
+        if let Some((text, from)) = self.spans.pop().flatten() {
+            self.join(text, from);
+        }
+    }
 
     fn draw_glyph_run(&mut self, run: &GlyphRun<'_, 'a>, props: DrawProps<'a>, mode: &DrawMode) {
         let here: Vec<(Affine, u32)> = run.glyphs().iter().map(|g| (props.transform * g.transform(), g.char_code())).collect();
@@ -217,8 +271,14 @@ pub fn read(pdf: &Pdf, chosen: &[usize]) -> Found {
     let read = |number: &usize| {
         let page = &pages[*number];
         let cache = InterpreterCache::new();
-        let mut collector =
-            Collector { shared: &shared, letters: Vec::new(), names: HashMap::new(), drawn: HashSet::new(), last: Vec::new() };
+        let mut collector = Collector {
+            shared: &shared,
+            letters: Vec::new(),
+            names: HashMap::new(),
+            drawn: HashSet::new(),
+            last: Vec::new(),
+            spans: Vec::new(),
+        };
         let all = Rect::new(-1e6, -1e6, 1e6, 1e6);
         let mut context = Context::new(upright(page), all, &cache, page.xref(), settings(&shared.borrowed));
         interpret_page(page, &mut context, &mut collector);

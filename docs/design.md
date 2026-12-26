@@ -21,6 +21,8 @@ Every shape in a file has its own number and its own drawing, even when the reco
 3. The words. A choice that turns the words of the file into known words wins over one that does not.
 4. The recorded letter. It is trusted as far as the font earns it, measured by how often its recorded text gives real words.
 
+Some programs, LibreOffice and Chromium among them, also state the right letters beside a group of shapes, in a tag called ActualText. When a group draws one letter, or one shape for a pair, the stated letters are believed before all four witnesses, with their vowel marks. A tag that covers a longer run of shapes is ignored, because it does not say which shape is which letter.
+
 Recorded spaces are also checked. A space with no visible room is doubtful, so both ways of splitting are kept and the one that gives real words wins.
 
 Some fonts, such as Noto Naskh, draw the body of a letter and its dots as separate shapes, so files made by a browser hold bodies without dots. Loose dots, hamzas and maddas are joined to the body they sit on, and the whole drawing is solved as one shape.
@@ -63,9 +65,18 @@ One text of 1,226 words was printed from Chromium in seven popular web fonts: Al
 
 Everything above was measured with the first version, written in Python. The second, one program in Rust, keeps the same rules. How it was moved and compared is in `docs/one-program.md`. On 8 new United Nations files, 48,895 words, run once unseen, both versions found 99.9%.
 
+### Files made by LibreOffice
+
+Until version 0.2.1 every measured file came from Word or a browser, and the stated letters were not read. Real Arabic Word files from the web were turned into PDF by LibreOffice and compared with their own text. Both sets were run unseen. The first then showed one more fault, a full stop between letters read as a letter («م.م.» as «مهمه»), which is fixed, so its figure is no longer from unseen files: before that fix it was 98.2%.
+
+1. 66 files in the fonts a common system has, 109,390 words: version 0.2.0 found 95.5%, version 0.2.1 finds 98.3%, pdftotext 85.2%.
+2. 38 files in Noto Naskh and Noto Sans, the Arabic fonts Fedora comes with, 88,895 words: version 0.2.0 found 74.7%, version 0.2.1 finds 99.3%, pdftotext 27.4%.
+
+No file got worse in either set. Of 60 older files, 51 come out exactly as before, and the other nine were made by a browser.
+
 ## Known limits
 
-1. All files with a known right text come from one publisher and from Word.
+1. Files with a known right text come from one publisher, or were made by LibreOffice or Chromium from a known text. Files from other programs are not measured.
 2. The marks miss most errors. On the unseen files they caught 37 of 250 wrong words. They seldom mark a right one: 13 in 33,243.
 3. Notes at the foot of a page and side by side columns can come out in a different order from the original.
 4. A space can be lost where a line is tight, such as «تطبيقاكاملا».

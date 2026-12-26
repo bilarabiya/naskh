@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock};
 use naskh::document::{Glyph, Shape};
 use naskh::lines::split;
 use naskh::output::{brackets, digits, turn, Page};
-use naskh::shapes::{Form, Library, PARTS, SIDE, STEP};
+use naskh::shapes::{full_stop, Form, Library, PARTS, SIDE, STEP};
 use naskh::solve::{misfit, numerals, stray, worth, Reading};
 use naskh::text::{compose, plain};
 use naskh::words::Words;
@@ -88,6 +88,15 @@ fn dots_must_agree() {
 }
 
 #[test]
+fn a_dot_on_the_line_is_a_full_stop() {
+    let dot = |traits, full| full_stop(&Form { soft: Vec::new(), traits, full });
+    assert!(dot([0.0, 0.0, 0.12, 0.0, 0.0, 0.0, 0.0], 0.8));
+    assert!(!dot([0.0, -2.0, 0.12, 0.0, 0.0, 0.0, 0.0], 0.8));
+    assert!(!dot([0.0, 0.0, 0.4, 0.0, 0.0, 0.0, 0.0], 0.8));
+    assert!(!dot([0.0, 0.0, 0.12, 0.0, 0.0, 0.0, 0.0], 0.4));
+}
+
+#[test]
 fn letters_of_a_list() {
     assert!(worth("(ج)", known()) > worth("بج)", known()));
 }
@@ -129,6 +138,13 @@ fn a_page_whose_dots_are_separate_pieces() {
     let (done, text, _) = naskh(&["--plain", SAMPLE]);
     assert!(done);
     assert_eq!(text.split_whitespace().collect::<Vec<_>>(), RIGHT.split_whitespace().collect::<Vec<_>>());
+}
+
+#[test]
+fn letters_the_file_states_are_believed() {
+    let (done, text, message) = naskh(&[concat!(env!("CARGO_MANIFEST_DIR"), "/tests/stated.pdf")]);
+    assert!(done && message.is_empty(), "{message}");
+    assert_eq!(text.split_whitespace().collect::<Vec<_>>(), include_str!("stated.txt").split_whitespace().collect::<Vec<_>>());
 }
 
 #[test]
