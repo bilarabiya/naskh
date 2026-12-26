@@ -322,7 +322,7 @@ dependencies = [
 
 [[package]]
 name = "naskh"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "ab_glyph_rasterizer",
  "hayro-interpret",
@@ -336,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "naskh-web"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "hayro-interpret",
  "naskh",
