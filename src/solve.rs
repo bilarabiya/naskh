@@ -1,8 +1,11 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use rayon::prelude::*;
+use rustc_hash::FxHashSet;
 
 use crate::document::{Glyph, Shape};
+use crate::pages::{Step, Tell};
 use crate::shapes::{floating, full_stop, stretch, Form, Library, TRAITS};
 use crate::text::{
     arabic, backwards, compose, digit, digits_only, is_mark, letter, letters_of, plain, value, HAMZAS, LETTERS, POINTS, STOPS,
@@ -52,20 +55,39 @@ pub fn worth(word: &str, known: &Words) -> f64 {
 
 type Trust = (f64, Option<bool>);
 
-fn judge(group: &HashSet<usize>, words: &[Vec<&Glyph>], shapes: &[Shape], parts: &HashMap<&str, String>, known: &Words) -> Option<Trust> {
-    let (mut straight, mut turned, mut total) = (0, 0, 0);
-    for word in words {
-        if word.iter().any(|g| !group.contains(&shapes[g.key].font) || g.text.contains('\u{fffd}')) {
-            continue;
+type Counts = HashMap<Vec<usize>, [usize; 3]>;
+
+fn count(words: &[Vec<&Glyph>], shapes: &[Shape], parts: &HashMap<&str, String>, known: &Words) -> Counts {
+    let one = |mut counts: Counts, word: &Vec<&Glyph>| {
+        if word.iter().any(|g| g.text.contains('\u{fffd}')) {
+            return counts;
         }
         let first: String = word.iter().flat_map(|g| parts[&*g.text].chars()).filter(|c| letter(*c)).collect();
         if first.chars().nth(1).is_some() {
             let second: String = word.iter().flat_map(|g| parts[&*g.text].chars().rev()).filter(|c| letter(*c)).collect();
-            total += 1;
-            straight += usize::from(known.has(&first));
-            turned += usize::from(known.has(&second));
+            let mut fonts: Vec<usize> = word.iter().map(|g| shapes[g.key].font).collect();
+            fonts.sort_unstable();
+            fonts.dedup();
+            let place = counts.entry(fonts).or_default();
+            place[0] += usize::from(known.has(&first));
+            place[1] += usize::from(known.has(&second));
+            place[2] += 1;
         }
-    }
+        counts
+    };
+    let both = |mut counts: Counts, more: Counts| {
+        for (fonts, found) in more {
+            let place = counts.entry(fonts).or_default();
+            (0..3).for_each(|n| place[n] += found[n]);
+        }
+        counts
+    };
+    words.par_iter().fold(Counts::new, one).reduce(Counts::new, both)
+}
+
+fn judge(group: &HashSet<usize>, counts: &Counts) -> Option<Trust> {
+    let own = counts.iter().filter(|(fonts, _)| fonts.iter().all(|font| group.contains(font)));
+    let [straight, turned, total] = own.fold([0; 3], |sum, (_, found)| std::array::from_fn(|n| sum[n] + found[n]));
     (total >= 10).then(|| (straight.max(turned) as f64 / total as f64, (turned != straight).then_some(turned > straight)))
 }
 
@@ -113,19 +135,13 @@ fn look(words: &[Vec<&Glyph>], parts: &HashMap<&str, String>, many: usize) -> (V
 
 enum Found {
     Fixed(String, String),
-    Open { options: Vec<(String, f64)>, drawn: Vec<f32>, wide: bool },
+    Open { options: Vec<(String, f64)>, drawn: Arc<Vec<f32>>, wide: bool },
 }
 
 fn put(options: &mut Vec<(String, f64)>, form: &str, value: f64) {
     match options.iter_mut().find(|(f, _)| f == form) {
         Some(place) => place.1 = value,
         None => options.push((form.to_string(), value)),
-    }
-}
-
-fn offer(options: &mut Vec<(String, f64)>, form: &str, value: f64) {
-    if !options.iter().any(|(f, _)| f == form) {
-        options.push((form.to_string(), value));
     }
 }
 
@@ -193,22 +209,28 @@ fn consider(shape: &Shape, seen: &Seen, trust: Trust, library: &Library) -> Foun
     }
     let top = most(&found);
     let wide = top < FAMILIAR * SHAPE;
+    let mut met: FxHashSet<String> = found.iter().map(|f| f.0.clone()).collect();
+    let mut offer = |found: &mut Vec<(String, f64)>, form: &str, value: f64| {
+        if !met.contains(form) {
+            met.insert(form.to_string());
+            found.push((form.to_string(), value));
+        }
+    };
     if wide {
         for at in &order {
             offer(&mut found, &library.texts[*at], score[*at].max(0.0));
         }
-        let held: HashSet<String> = found.iter().map(|f| f.0.clone()).collect();
-        found.extend(pairs().filter(|pair| !held.contains(pair)).map(|pair| (pair, top - 12.0)));
+        pairs().for_each(|pair| offer(&mut found, &pair, top - 12.0));
         for (text, value) in &mut found {
             *value = 0.3 * *value - misfit(text, &form.traits);
         }
     }
     if letters {
-        let mut held: Vec<&str> = Vec::new();
+        let mut held: FxHashSet<&str> = FxHashSet::default();
         for (form, score) in library.texts.iter().zip(&score) {
             if form.chars().count() > clean.chars().count() && form.contains(&clean) {
                 offer(&mut found, form, score.max(top - 20.0));
-                held.push(form);
+                held.insert(form);
             }
         }
         let score_of = |form: &str| library.label(form).map(|at| score[at]);
@@ -242,25 +264,29 @@ fn best(options: &[(String, f64)]) -> usize {
     (0..options.len()).rev().max_by(|a, b| options[*a].1.total_cmp(&options[*b].1)).unwrap_or(0)
 }
 
-pub fn solve(words: &[Vec<&Glyph>], shapes: &[Shape], names: &[String], library: &Library, known: &Words) -> Vec<Reading> {
+pub fn solve(words: &[Vec<&Glyph>], shapes: &[Shape], names: &[String], library: &Library, known: &Words, tell: Tell) -> Vec<Reading> {
     let mut parts: HashMap<&str, String> = HashMap::new();
     words.iter().flatten().for_each(|g| {
         parts.entry(&*g.text).or_insert_with(|| plain(&g.text));
     });
     let (seen, order) = look(words, &parts, shapes.len());
-    let judge = |group: HashSet<usize>| judge(&group, words, shapes, &parts, known);
+    let counts = count(words, shapes, &parts, known);
+    let judge = |group: HashSet<usize>| judge(&group, &counts);
     let own: Vec<Option<Trust>> = (0..names.len()).into_par_iter().map(|font| judge(HashSet::from([font]))).collect();
     let trust: Vec<Trust> = (0..names.len())
         .into_par_iter()
         .map(|font| own[font].or_else(|| judge((0..names.len()).filter(|n| names[*n] == names[font]).collect())).unwrap_or((0.7, None)))
         .collect();
-    let considered: Vec<Found> =
-        order.par_iter().map(|key| consider(&shapes[*key], &seen[*key], trust[shapes[*key].font], library)).collect();
+    let consider = |key: &usize| {
+        tell(Step::Shape(order.len()));
+        consider(&shapes[*key], &seen[*key], trust[shapes[*key].font], library)
+    };
+    let considered: Vec<Found> = order.par_iter().map(consider).collect();
     let mut result = vec![Reading::default(); shapes.len()];
     let recorded = |key: usize| seen[key].text.as_deref().unwrap_or_default();
     let changed = |key: usize, text: &str| *text != plain(recorded(key));
     let mut texts: Vec<String> = vec![String::new(); shapes.len()];
-    let mut open: HashMap<usize, (Vec<(String, f64)>, Vec<f32>, bool)> = HashMap::new();
+    let mut open: HashMap<usize, (Vec<(String, f64)>, Arc<Vec<f32>>, bool)> = HashMap::new();
     for (key, found) in order.iter().copied().zip(considered) {
         match found {
             Found::Fixed(text, second) => {

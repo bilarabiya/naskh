@@ -335,6 +335,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "naskh-web"
+version = "0.2.2"
+dependencies = [
+ "hayro-interpret",
+ "naskh",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"

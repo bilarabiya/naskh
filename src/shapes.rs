@@ -1,6 +1,9 @@
+use std::sync::{Arc, Mutex};
+
 use ab_glyph_rasterizer::{point, Point, Rasterizer};
 use hayro_interpret::kurbo::{BezPath, PathEl, Point as Spot, Shape as _};
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 
 pub const SIZE: f32 = 96.0;
 pub const SIDE: usize = 28;
@@ -261,6 +264,8 @@ pub struct Library {
     pub traits: Vec<[f32; TRAITS]>,
     pub labels: Vec<u8>,
     pub rests: Vec<f32>,
+    pub heads: Vec<i8>,
+    pub met: Mutex<FxHashMap<Vec<i32>, Arc<Vec<f32>>>>,
     pub digits: Vec<i8>,
     pub digit_traits: Vec<[f32; TRAITS]>,
     pub digit_places: Vec<u8>,
@@ -287,6 +292,10 @@ pub fn rests(pictures: &[i8]) -> Vec<f32> {
     pictures.par_chunks_exact(PARTS).map(rest).collect()
 }
 
+pub fn heads(pictures: &[i8]) -> Vec<i8> {
+    pictures.chunks_exact(PARTS).flat_map(|picture| &picture[..FEW]).copied().collect()
+}
+
 fn apart(a: &[f32; TRAITS], b: &[f32; TRAITS]) -> f32 {
     (0..TRAITS).map(|n| (a[n] - b[n]).abs().min(1.0) * WEIGHTS[n]).sum()
 }
@@ -300,21 +309,27 @@ impl Library {
         std::array::from_fn(|n| (dot(&self.basis[n * SIDE * SIDE..][..SIDE * SIDE], &form.soft) * FINE).round() as i16)
     }
 
-    pub fn likeness(&self, form: &Form) -> Vec<f32> {
+    pub fn likeness(&self, form: &Form) -> Arc<Vec<f32>> {
         let soft = self.parts_of(form);
+        let key: Vec<i32> = soft.iter().map(|v| i32::from(*v)).chain(form.traits.iter().map(|t| t.to_bits() as i32)).collect();
+        if let Some(found) = self.met.lock().unwrap().get(&key) {
+            return found.clone();
+        }
+        let found = Arc::new(self.compare(form, &soft));
+        self.met.lock().unwrap().insert(key, found.clone());
+        found
+    }
+
+    fn compare(&self, form: &Form, soft: &[i16; PARTS]) -> Vec<f32> {
         let own = (soft[FEW..].iter().map(|v| (f32::from(*v) / FINE).powi(2)).sum::<f32>()).sqrt();
-        let rough: Vec<f32> = self
-            .pictures
-            .chunks_exact(PARTS)
-            .zip(&self.traits)
-            .map(|(p, t)| alike::<FEW>(&p[..FEW], &soft[..FEW]) - apart(t, &form.traits))
-            .collect();
+        let rough: Vec<f32> =
+            self.heads.chunks_exact(FEW).zip(&self.traits).map(|(p, t)| alike::<FEW>(p, &soft[..FEW]) - apart(t, &form.traits)).collect();
         let most = NEAREST.min(rough.len());
         let mut least: Vec<f32> = rough.iter().zip(&self.rests).map(|(rough, rest)| rough - rest * own).collect();
         let bar = *least.select_nth_unstable_by(most - 1, |a, b| b.total_cmp(a)).1 - SLACK;
         let mut near: Vec<(f32, u8)> = (0..rough.len())
             .filter(|n| rough[*n] + self.rests[*n] * own >= bar)
-            .map(|n| (alike::<PARTS>(&self.pictures[n * PARTS..][..PARTS], &soft) - apart(&self.traits[n], &form.traits), self.labels[n]))
+            .map(|n| (alike::<PARTS>(&self.pictures[n * PARTS..][..PARTS], soft) - apart(&self.traits[n], &form.traits), self.labels[n]))
             .collect();
         near.select_nth_unstable_by(most - 1, |a, b| b.0.total_cmp(&a.0));
         let mut best = vec![(f32::NEG_INFINITY, f32::NEG_INFINITY); self.texts.len()];

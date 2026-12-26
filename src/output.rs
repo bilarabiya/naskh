@@ -5,6 +5,7 @@ use rayon::prelude::*;
 
 use crate::document::{read, Glyph};
 use crate::lines::{lines, Line, Word};
+use crate::pages::Tell;
 use crate::shapes::Library;
 use crate::solve::{letters, solve, Reading, CLOSE};
 use crate::text::{arabic, compose, digit, latin, letter, plain, value};
@@ -261,7 +262,13 @@ pub fn turn<'a>(parts: &[&'a str]) -> Vec<&'a str> {
     result
 }
 
-pub fn convert(pdf: &Pdf, pages: Option<&[usize]>, mark: bool, library: &Library, known: &Words) -> Vec<(usize, Vec<String>)> {
+pub type Text = Vec<(usize, Vec<String>)>;
+
+pub fn convert(pdf: &Pdf, pages: Option<&[usize]>, mark: bool, library: &Library, known: &Words) -> Text {
+    convert_telling(pdf, pages, mark, library, known, &|_| ())
+}
+
+pub fn convert_telling(pdf: &Pdf, pages: Option<&[usize]>, mark: bool, library: &Library, known: &Words, tell: Tell) -> Text {
     let count = pdf.pages().len();
     let wanted: HashSet<usize> = pages.map_or_else(|| (0..count).collect(), |p| p.iter().copied().filter(|n| *n < count).collect());
     let mut wider: Vec<usize> = wanted.iter().copied().collect();
@@ -269,7 +276,7 @@ pub fn convert(pdf: &Pdf, pages: Option<&[usize]>, mark: bool, library: &Library
         wider.extend((first.saturating_sub(ENOUGH / 2)..(first + ENOUGH).min(count)).filter(|n| !wanted.contains(n)));
     }
     wider.sort_unstable();
-    let mut document = read(pdf, &wider);
+    let mut document = read(pdf, &wider, tell);
     let shapes = &document.shapes;
     let laid: Vec<Vec<Line>> = document.pages.par_iter_mut().map(|glyphs| lines(glyphs, shapes)).collect();
     let words: Vec<Vec<&Glyph>> = laid
@@ -277,7 +284,7 @@ pub fn convert(pdf: &Pdf, pages: Option<&[usize]>, mark: bool, library: &Library
         .zip(&document.pages)
         .flat_map(|(page, glyphs)| page.iter().flat_map(|line| &line.words).map(|word| word.iter().map(|g| &glyphs[*g]).collect()))
         .collect();
-    let readings = solve(&words, &document.shapes, &document.names, library, known);
+    let readings = solve(&words, &document.shapes, &document.names, library, known, tell);
     wider
         .par_iter()
         .zip(&laid)

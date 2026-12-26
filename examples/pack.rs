@@ -23,6 +23,8 @@ fn main() {
         traits: sevens(take(many * 28)),
         labels: take(many).to_vec(),
         rests: Vec::new(),
+        heads: Vec::new(),
+        met: std::sync::Mutex::default(),
         digits: small(take(few * PARTS * 4)),
         digit_traits: sevens(take(few * 28)),
         digit_places: take(few).to_vec(),

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use hayro_interpret::hayro_syntax::Pdf;
 use rayon::prelude::*;
 
-use crate::pages::{self, Code, Drawing};
+use crate::pages::{self, Code, Drawing, Tell};
 use crate::shapes::{dotted, draw, floating, joined, picture, Form, Ink};
 use crate::text::{combining, is_mark, simple, HAMZAS};
 
@@ -55,8 +55,8 @@ fn last(text: &str) -> Option<char> {
     simple(text).chars().last()
 }
 
-pub fn read(pdf: &Pdf, chosen: &[usize]) -> Document {
-    let found = pages::read(pdf, chosen);
+pub fn read(pdf: &Pdf, chosen: &[usize], tell: Tell) -> Document {
+    let found = pages::read(pdf, chosen, tell);
     let (mut ids, mut fonts, mut order): (HashMap<Code, usize>, HashMap<u128, usize>, Vec<&Drawing>) = Default::default();
     let mut document = Document::default();
     let mut owners = Vec::new();

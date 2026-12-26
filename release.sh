@@ -7,7 +7,7 @@ docker run --rm -v "$PWD":/source:ro -v "$PWD/build/release":/out -e OWNER="$(id
   apk add --quiet musl-dev gcc make tar
   mkdir -p /work /tmp/naskh
   cd /source
-  cp -r Cargo.toml Cargo.lock src data examples tests /work/
+  cp -r Cargo.toml Cargo.lock src data examples tests web /work/
   cp -r LICENSE LICENSES NOTICES.txt SOURCES.md /tmp/naskh/
   cd /work
   cargo build --release --locked --quiet --bin naskh

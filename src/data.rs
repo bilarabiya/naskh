@@ -1,7 +1,9 @@
+use std::sync::Mutex;
+
 use rayon::prelude::*;
 
 use crate::coder::{fresh, join, split, Coin, Odds, Source, Writer};
-use crate::shapes::{rests, Library, PARTS, SIDE, TRAITS};
+use crate::shapes::{heads, rests, Library, PARTS, SIDE, TRAITS};
 use crate::words::Words;
 
 const BLOCK: usize = 16;
@@ -173,7 +175,19 @@ pub fn library(all: &[u8]) -> Library {
         rayon::join(|| read_grid(blocks, PARTS), || rayon::join(|| set(&rest[..one]), || set(&rest[one..2 * one])));
     let basis = small.chunks_exact(SIDE * SIDE).zip(&most).flat_map(|(row, most)| row.iter().map(move |v| f32::from(*v) * most)).collect();
     let ((pictures, (traits, labels)), (digits, (digit_traits, digit_places))) = (letters, digits);
-    Library { rests: rests(&pictures), texts, basis, pictures, traits, labels, digits, digit_traits, digit_places }
+    Library {
+        rests: rests(&pictures),
+        heads: heads(&pictures),
+        met: Mutex::default(),
+        texts,
+        basis,
+        pictures,
+        traits,
+        labels,
+        digits,
+        digit_traits,
+        digit_places,
+    }
 }
 
 pub fn words(all: &[u8]) -> Words {

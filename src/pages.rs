@@ -74,6 +74,14 @@ fn unguessed(text: String, code: u32) -> String {
     text
 }
 
+#[derive(Clone, Copy)]
+pub enum Step {
+    Page(usize),
+    Shape(usize),
+}
+
+pub type Tell<'a> = &'a (dyn Fn(Step) + Sync);
+
 type Borrowed = Arc<Mutex<HashSet<u128>>>;
 
 #[derive(Default)]
@@ -266,7 +274,7 @@ fn upright(page: &Page) -> Affine {
     })
 }
 
-pub fn read(pdf: &Pdf, chosen: &[usize]) -> Found {
+pub fn read(pdf: &Pdf, chosen: &[usize], tell: Tell) -> Found {
     let (pages, shared) = (pdf.pages(), Shared::default());
     let read = |number: &usize| {
         let page = &pages[*number];
@@ -283,6 +291,7 @@ pub fn read(pdf: &Pdf, chosen: &[usize]) -> Found {
         let mut context = Context::new(upright(page), all, &cache, page.xref(), settings(&shared.borrowed));
         interpret_page(page, &mut context, &mut collector);
         collector.letters.shrink_to_fit();
+        tell(Step::Page(chosen.len()));
         collector.letters
     };
     let pages = chosen.par_iter().map(read).collect();
